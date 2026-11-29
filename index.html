@@ -209,7 +209,7 @@ function gs(fn,...args){
 function isPinErr(e){return /PIN_INVALID/.test(String(e&&e.message||e))}
 function showSync(){
   const el=document.getElementById('sync');if(!el)return;
-  el.textContent=!online()?'本機預覽':pendingWrites>0?'儲存中…':lastSync?'已同步 '+hm(lastSync):'';
+  el.textContent=!online()?'本機預覽':pendingWrites>0?'儲存中…':lastSync?'已同步 '+hm(lastSync):'更新中…';
 }
 function sync(op,col,id,data){
   if(!online())return Promise.resolve();
@@ -367,7 +367,7 @@ function viewBoss(){
 function viewHistory(){
   const dates=[...new Set([...S.logs.map(l=>l.date),...S.days.map(d=>d.id),...S.orders.map(o=>o.date)])].filter(Boolean).sort().reverse();
   if(!dates.length)return `<section><h2>日報紀錄</h2><div class="empty">記錄過進度後，每一天的報告會出現在這裡。</div></section>`;
-  return `<section><h2>日報紀錄</h2><div class="list">${dates.map((ds,i)=>{const n=S.logs.filter(l=>l.date===ds).length;return `<details class="day"${i===0?' open':''}><summary><span class="mono">${ds}</span><span class="note">${n} 筆進度</span></summary><pre class="report">${esc(buildReport(ds))}</pre><div class="row" style="margin-top:8px"><button class="btn sm" data-copy="${ds}">複製到 LINE</button></div></details>`}).join('')}</div></section>`;
+  return `<section><h2>日報紀錄</h2><div class="list">${dates.map((ds,i)=>{const n=S.logs.filter(l=>l.date===ds).length;return `<details class="day"${i===0?' open':''}><summary><span class="mono">${ds}</span><span class="note">${n} 筆進度</span></summary><pre class="report">${esc(buildReport(ds))}</pre><div class="row" style="margin-top:8px"><button class="btn sm primary" data-line="${ds}">傳到 LINE 群組</button><button class="btn sm" data-copy="${ds}">複製文字</button></div></details>`}).join('')}</div></section>`;
 }
 
 function render(){
@@ -391,7 +391,7 @@ function renderModal(){
   root.dataset.key=modal.key;
   if(modal.type==='report'){
     const txt=buildReport(modal.date);
-    root.innerHTML=`<div class="overlay" data-close="1"><div class="modal" role="dialog" aria-label="工作報告"><h3>工作報告 <span class="mono note">${modal.date}</span></h3><pre class="report" id="rep-text">${esc(txt)}</pre><div class="row"><button class="btn primary" data-copy="${modal.date}">複製到 LINE</button><button class="btn" data-close="1">關閉</button></div><p class="note">報告依照當天記錄的進度自動整理，沒更新的任務會列在「其他未完成」，不會漏掉。</p></div></div>`;
+    root.innerHTML=`<div class="overlay" data-close="1"><div class="modal" role="dialog" aria-label="工作報告"><h3>工作報告 <span class="mono note">${modal.date}</span></h3><pre class="report" id="rep-text">${esc(txt)}</pre><div class="row"><button class="btn primary" data-line="${modal.date}">傳到 LINE 群組</button><button class="btn" data-copy="${modal.date}">複製文字</button><button class="btn" data-close="1">關閉</button></div><p class="note">報告依照當天記錄的進度自動整理，沒更新的任務會列在「其他未完成」，不會漏掉。</p></div></div>`;
     return;
   }
   const t=modal.id?task(modal.id):{status:modal.status||'待處理',priority:'normal',by:'me',type:modal.ttype||'剪輯',source:'me'};
@@ -478,6 +478,13 @@ document.addEventListener('click',async e=>{
   if(ds.new){openModal({type:'task',status:ds.st||'待處理'});return}
   if(ds.report){openModal({type:'report',date:ds.report});return}
   if(ds.copy){copyText(buildReport(ds.copy));return}
+  if(ds.line){
+    if(!online()){toast('本機預覽無法傳送');return}
+    el.disabled=true;el.textContent='傳送中…';
+    try{await gs('sendLine',PIN_CODE,buildReport(ds.line));toast('已傳到 LINE 群組')}
+    catch(err){const m=String(err&&err.message||err);toast(/LINE_NOT_SET|LINE_NOT_BOUND/.test(m)?'LINE 還沒設定好，請先完成 LINE 設定':m.replace(/^(Exception|Error): /,''))}
+    el.disabled=false;el.textContent='傳到 LINE 群組';return;
+  }
   if(ds.ack){await patch('orders',ds.ack,{ack:true,ackAt:Date.now()});toast('已回覆主管：收到');return}
   if(ds.plan){const t=task(ds.plan);const nd=addDays(cur,1);await patch('tasks',ds.plan,{planDate:t.planDate===nd?'':nd});return}
   if(ds.log){const inp=document.getElementById('draft-'+ds.log);const v=(inp&&inp.value||'').trim();if(!v){inp&&inp.focus();return}delete drafts[ds.log];inp.value='';await addLog(ds.log,v);toast('已記錄進度');return}
@@ -560,21 +567,24 @@ function applyData(data){
   const ext=(data.sheetTasks||[]).map(s=>{const o=extra.get(s.id)||{};const own=!!(o.status&&o.statusFor===s.sheetStatus);return {...s,ext:true,status:own?o.status:s.status,doneAt:own&&o.status==='已完成'?(o.doneAt||''):s.doneAt,statusFor:o.statusFor||'',client:o.client||'',type:o.type||s.type||'剪輯',source:o.source||'me',priority:o.priority||'normal',planDate:o.planDate||'',by:o.by||'me',version:o.version||'',path:o.path||'',due:o.due||'',updatedAt:o.updatedAt||0}});
   S.tasks=[...own.filter(r=>!/^pm:/.test(r.id)),...ext];
 }
+let started=false;
 async function loadAll(silent){
-  if(!PIN_CODE||pendingWrites>0)return;
+  if(!started||pendingWrites>0)return;
   const banner=document.getElementById('banner');
   try{
     const data=await gs('getAll',PIN_CODE);
     if(pendingWrites>0)return; /* 有新的修改還在存，等下一輪 */
     applyData(data);
+    try{localStorage.setItem('wb-cache',JSON.stringify(data))}catch{} /* 下次打開先顯示這份，不用等 */
     lastSync=Date.now();showSync();render();
     if(data.sheetError){banner.hidden=false;banner.textContent='讀不到後製管理表（'+data.sheetError+'），其他功能正常。'}else banner.hidden=true;
   }catch(e){
-    if(isPinErr(e)){showGate(true);return}
+    if(isPinErr(e)){started=false;showGate(!!PIN_CODE);return}
     if(!silent){banner.hidden=false;banner.textContent='資料暫時讀不到，畫面可能不是最新的。請檢查網路後重新整理頁面。'}
   }
 }
 function startSync(){
+  started=true;
   document.getElementById('gate').hidden=true;
   loadAll(false);
   clearInterval(startSync._t);startSync._t=setInterval(()=>{if(!document.hidden)loadAll(true)},20000);
@@ -588,8 +598,10 @@ function showGate(wrong){
 (function boot(){
   if(!online()){document.getElementById('banner').hidden=false;document.getElementById('banner').textContent='這是本機預覽：資料不會儲存。部署到 Google Apps Script 後才會連到試算表。';render();return}
   try{PIN_CODE=localStorage.getItem('wb-pin')||''}catch{}
-  if(PIN_CODE){startSync();return}
-  gs('checkPin','').then(()=>{PIN_CODE='-';startSync()},()=>showGate(false));
+  /* 先用上次的資料把畫面畫出來，再到背景更新 */
+  try{const c=localStorage.getItem('wb-cache');if(c){applyData(JSON.parse(c));render()}}catch{}
+  showSync();
+  startSync();
 })();
 })();
 </script>
