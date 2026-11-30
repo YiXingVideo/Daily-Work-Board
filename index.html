@@ -107,6 +107,7 @@ section>h2{font-size:14px;margin:0 0 10px;color:var(--muted);font-weight:700;let
 textarea.report{display:block;width:100%;resize:vertical;color:var(--ink);line-height:1.6;max-height:none}
 textarea.report:focus{outline:2px solid var(--accent);outline-offset:0}
 .report{white-space:pre-wrap;font-family:var(--font-body);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;margin:0;font-size:14px;max-height:60vh;overflow:auto}
+select[data-addplan]{border:1px dashed var(--line);border-radius:8px;padding:6px 10px;background:var(--surface);color:var(--muted);max-width:100%}
 .rep-box{position:relative}
 .rep-box textarea.report{padding-right:46px}
 textarea.report[readonly]{background:var(--surface-2);cursor:default}
@@ -299,7 +300,7 @@ function buildReport(ds){
 function stClass(s){return s==='已完成'?'st st-done':s==='AI處理中'?'st st-ai':'st'}
 function taskCard(t){
   const last=logsOf(t.id)[0];
-  const planned=t.planDate===addDays(cur,1);
+  const planned=t.planDate===addDays(cur,1), today=t.planDate===cur;
   return `<article class="task p-${esc(t.priority||'normal')}">
     <div class="t-head">
       <span class="pill pri-${esc(t.priority||'normal')}">${PRI[t.priority]||'一般'}</span>
@@ -312,6 +313,7 @@ function taskCard(t){
     <div class="t-meta">${t.client?`<span>${esc(t.client)}</span>`:''}${t.shootDate?`<span>拍攝 <span class="mono">${esc(t.shootDate)}</span></span>`:''}${t.due?`<span>截止 <span class="mono">${md(t.due)}</span></span>`:''}${t.path?`<span class="mono" title="專案/檔案路徑">${esc(t.path)}</span>`:''}${t.note?`<span>備註：${esc(t.note)}</span>`:''}</div>
     <div class="t-ctl">
       ${t.ext?`<select data-status="${esc(t.id)}" aria-label="狀態">${STATUSES.map(s=>`<option${s===t.status?' selected':''}>${s}</option>`).join('')}</select><span class="pill sheet">後製表</span><select data-sheetstatus="${esc(t.id)}" aria-label="後製表當前進度" title="會同步寫回後製管理表">${sheetOpts(t).map(s=>`<option${s===t.sheetStatus?' selected':''}>${esc(s)}</option>`).join('')}</select>`:`<select data-status="${esc(t.id)}" aria-label="狀態">${STATUSES.map(s=>`<option${s===t.status?' selected':''}>${s}</option>`).join('')}</select>`}
+      ${t.status!=='已完成'?`<button class="toggle${today?' on':''}" data-plantoday="${esc(t.id)}" aria-pressed="${today}">${today?'✓ 今天處理':'今天處理'}</button>`:''}
       <button class="toggle${planned?' on':''}" data-plan="${esc(t.id)}" aria-pressed="${planned}">${planned?'✓ 明天處理':'明天處理'}</button>
       ${last?`<span class="last">最新 <span class="mono">${md(last.date)}</span>　<b>${esc(last.text)}</b></span>`:''}
     </div>
@@ -345,7 +347,9 @@ function viewToday(){
     <div class="row"><button class="btn primary" data-report="${cur}">產生${isToday?'今日':' '+md(cur)+' '}報告</button></div>
   </div></section>
   ${unread.length?`<section><h2>主管新指令 <span class="note">${unread.length} 則待確認</span></h2><div class="list">${unread.map(o=>orderRow(o,false)).join('')}</div></section>`:''}
-  ${plannedToday.length?`<section><h2>今天預計處理</h2><div class="list">${plannedToday.map(t=>`<div class="order"><div class="txt"><div class="row"><span class="pill pri-${esc(t.priority||'normal')}">${PRI[t.priority]||'一般'}</span><strong>${esc(t.title)}</strong><span class="${stClass(t.status)} pill">${esc(t.status)}</span></div></div></div>`).join('')}</div></section>`:''}
+  <section><h2>今天預計處理 <span class="note">${plannedToday.length} 項</span></h2>
+    <div class="list">${plannedToday.length?plannedToday.map(t=>`<div class="order"><div class="txt"><div class="row"><span class="pill pri-${esc(t.priority||'normal')}">${PRI[t.priority]||'一般'}</span><button class="t-title" data-edit="${esc(t.id)}">${esc(t.title)}</button><span class="${stClass(t.status)} pill">${esc(t.status)}</span></div></div><button class="btn sm" data-unplan="${esc(t.id)}" aria-label="從今天預計處理移除：${esc(t.title)}">移除</button></div>`).join(''):`<div class="empty">今天還沒排定優先處理的工作。在下方任務卡按「今天處理」，或從這裡的選單加入。</div>`}
+    ${openT.filter(t=>t.planDate!==cur).length?`<div class="row" style="margin-top:8px"><select data-addplan="1" aria-label="加入今天預計處理"><option value="">＋ 加入今天預計處理…</option>${openT.filter(t=>t.planDate!==cur).map(t=>`<option value="${esc(t.id)}">${esc(t.title)}</option>`).join('')}</select></div>`:''}</div></section>
   <section><h2>新增工作</h2>${quickAdd('today','其他')}<p class="note" style="margin:6px 0 0">過檔、打掃、其他會列在下方的「臨時小事項」，打勾就完成；拍攝、剪輯會成為一般任務，可以追蹤版本與進度。後製管理表裡剪接師是張瑋宸的案子會自動列進來。</p></section>
   <section><h2>臨時小事項 <span class="note">${chores.length} 項待辦</span></h2>
     <div class="list">${chores.length||choresDone.length?chores.map(t=>chore(t,false)).join('')+choresDone.map(t=>chore(t,true)).join(''):`<div class="empty">今天還沒有小事項。例如「消防 V4 過檔到 NAS」、「整理剪輯室」、「營火晚會上傳YT」、「幫忙載器材到攝影棚」，在上方輸入、選類型後按 Enter 就能加入。</div>`}</div></section>
@@ -529,6 +533,8 @@ document.addEventListener('click',async e=>{
     el.disabled=false;el.textContent='傳到 LINE 群組';return;
   }
   if(ds.ack){await patch('orders',ds.ack,{ack:true,ackAt:Date.now()});toast('已回覆主管：收到');return}
+  if(ds.plantoday){const t=task(ds.plantoday);await patch('tasks',ds.plantoday,{planDate:t.planDate===cur?'':cur});return}
+  if(ds.unplan){await patch('tasks',ds.unplan,{planDate:''});toast('已從今天預計處理移除');return}
   if(ds.plan){const t=task(ds.plan);const nd=addDays(cur,1);await patch('tasks',ds.plan,{planDate:t.planDate===nd?'':nd});return}
   if(ds.log){const inp=document.getElementById('draft-'+ds.log);const v=(inp&&inp.value||'').trim();if(!v){inp&&inp.focus();return}delete drafts[ds.log];inp.value='';await addLog(ds.log,v);toast('已記錄進度');return}
   if(el.id==='del-btn'){if(!modal.confirmDel){modal.confirmDel=true;el.textContent='再按一次確定刪除';return}const id=modal.id;closeModal();await del('tasks',id);toast('已刪除任務');return}
@@ -549,6 +555,7 @@ document.addEventListener('change',async e=>{
   if(t.dataset.status){await setStatus(t.dataset.status,t.value);return}
   if(t.dataset.sheetstatus){const k=task(t.dataset.sheetstatus);if(k&&t.value!==k.sheetStatus)syncSheet(k,{sheetStatus:t.value});return}
   if(t.dataset.done){await setStatus(t.dataset.done,t.checked?'已完成':'待處理');if(t.checked)toast('完成一項小事');return}
+  if(t.dataset.addplan&&t.value){await patch('tasks',t.value,{planDate:cur});toast('已加入今天預計處理');return}
   if(t.id==='cur-date'&&t.value){cur=t.value;curAuto=cur===todayStr();render();return}
 });
 document.addEventListener('submit',async e=>{
