@@ -107,6 +107,12 @@ section>h2{font-size:14px;margin:0 0 10px;color:var(--muted);font-weight:700;let
 textarea.report{display:block;width:100%;resize:vertical;color:var(--ink);line-height:1.6;max-height:none}
 textarea.report:focus{outline:2px solid var(--accent);outline-offset:0}
 .report{white-space:pre-wrap;font-family:var(--font-body);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;margin:0;font-size:14px;max-height:60vh;overflow:auto}
+details.rest>summary{cursor:pointer;list-style:none}
+details.rest>summary::-webkit-details-marker{display:none}
+details.rest>summary h2{margin:0 0 10px}
+details.rest>summary h2::before{content:"▾ ";color:var(--muted)}
+details.rest:not([open])>summary h2::before{content:"▸ "}
+details.rest:not([open])>summary h2{margin:0}
 select[data-addplan]{border:1px dashed var(--line);border-radius:8px;padding:6px 10px;background:var(--surface);color:var(--muted);max-width:100%}
 .rep-box{position:relative}
 .rep-box textarea.report{padding-right:46px}
@@ -338,7 +344,7 @@ function viewToday(){
   const openT=openAll.filter(t=>!isChore(t));
   const chores=openAll.filter(isChore);
   const choresDone=S.tasks.filter(t=>isChore(t)&&t.status==='已完成'&&t.doneAt===cur);
-  const plannedToday=openT.filter(t=>t.planDate===cur);
+  const plannedToday=openT.filter(t=>t.planDate===cur), restT=openT.filter(t=>t.planDate!==cur);
   const doneHere=S.tasks.filter(t=>!isChore(t)&&t.status==='已完成'&&t.doneAt===cur);
   const chore=(t,done)=>`<div class="chore${done?' done':''}"><input type="checkbox" id="chk-${esc(t.id)}" data-done="${esc(t.id)}"${done?' checked':''} aria-label="完成：${esc(t.title)}"><span class="tag">${esc(t.type)}</span><label class="ttl" for="chk-${esc(t.id)}">${esc(t.title)}</label>${t.source==='boss'?`<span class="pill src-boss">主管交辦</span>`:''}<button class="btn sm" data-edit="${esc(t.id)}">編輯</button></div>`;
   return `
@@ -348,13 +354,13 @@ function viewToday(){
   </div></section>
   ${unread.length?`<section><h2>主管新指令 <span class="note">${unread.length} 則待確認</span></h2><div class="list">${unread.map(o=>orderRow(o,false)).join('')}</div></section>`:''}
   <section><h2>今天預計處理 <span class="note">${plannedToday.length} 項</span></h2>
-    <div class="list">${plannedToday.length?plannedToday.map(t=>`<div class="order"><div class="txt"><div class="row"><span class="pill pri-${esc(t.priority||'normal')}">${PRI[t.priority]||'一般'}</span><button class="t-title" data-edit="${esc(t.id)}">${esc(t.title)}</button><span class="${stClass(t.status)} pill">${esc(t.status)}</span></div></div><button class="btn sm" data-unplan="${esc(t.id)}" aria-label="從今天預計處理移除：${esc(t.title)}">移除</button></div>`).join(''):`<div class="empty">今天還沒排定優先處理的工作。在下方任務卡按「今天處理」，或從這裡的選單加入。</div>`}
+    <div class="list">${plannedToday.length?plannedToday.map(taskCard).join(''):`<div class="empty">今天還沒排定優先處理的工作。在下方任務卡按「今天處理」，或從這裡的選單加入。</div>`}
     ${openT.filter(t=>t.planDate!==cur).length?`<div class="row" style="margin-top:8px"><select data-addplan="1" aria-label="加入今天預計處理"><option value="">＋ 加入今天預計處理…</option>${openT.filter(t=>t.planDate!==cur).map(t=>`<option value="${esc(t.id)}">${esc(t.title)}</option>`).join('')}</select></div>`:''}</div></section>
   <section><h2>新增工作</h2>${quickAdd('today','其他')}<p class="note" style="margin:6px 0 0">過檔、打掃、其他會列在下方的「臨時小事項」，打勾就完成；拍攝、剪輯會成為一般任務，可以追蹤版本與進度。後製管理表裡剪接師是張瑋宸的案子會自動列進來。</p></section>
   <section><h2>臨時小事項 <span class="note">${chores.length} 項待辦</span></h2>
     <div class="list">${chores.length||choresDone.length?chores.map(t=>chore(t,false)).join('')+choresDone.map(t=>chore(t,true)).join(''):`<div class="empty">今天還沒有小事項。例如「消防 V4 過檔到 NAS」、「整理剪輯室」、「營火晚會上傳YT」、「幫忙載器材到攝影棚」，在上方輸入、選類型後按 Enter 就能加入。</div>`}</div></section>
-  <section><h2>進行中的任務 <span class="note">${openT.length} 項</span></h2>
-    <div class="list">${openT.length?openT.map(taskCard).join(''):`<div class="empty">目前沒有進行中的任務。在上方「新增工作」輸入名稱即可加入。</div>`}</div></section>
+  <section><details class="rest" id="rest-tasks"${restOpen?' open':''}><summary><h2>${plannedToday.length?'其他進行中的任務':'進行中的任務'} <span class="note">${restT.length} 項</span></h2></summary>
+    <div class="list">${restT.length?restT.map(taskCard).join(''):`<div class="empty">${openT.length?'進行中的任務都排進今天了。':'目前沒有進行中的任務。在上方「新增工作」輸入名稱即可加入。'}</div>`}</div></details></section>
   ${doneHere.length?`<section><h2>今天完成</h2><div class="list">${doneHere.map(taskCard).join('')}</div></section>`:''}`;
 }
 function viewBoard(){
@@ -381,6 +387,7 @@ function viewBoss(){
   <section><h2>已下達的指令</h2><div class="list">${orders.length?orders.map(o=>orderRow(o,true)).join(''):`<div class="empty">還沒有下達過指令。</div>`}</div></section>`;
 }
 const repDrafts={}, openDays=new Set();
+let restOpen=true;try{restOpen=localStorage.getItem('wb-rest')!=='0'}catch{}
 function reportText(ds){return day(ds).report||buildReport(ds)}
 function currentReport(ds){return repDrafts[ds]!==undefined&&!day(ds).archivedAt?repDrafts[ds]:reportText(ds)}
 const COPY_ICON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"></rect><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"></path></svg>';
@@ -544,7 +551,7 @@ document.addEventListener('input',e=>{
   if(d.draft)drafts[d.draft]=e.target.value;
   if(d.rep){repDrafts[d.rep]=e.target.value;const b=document.querySelector(`[data-saverep="${CSS.escape(d.rep)}"]`);if(b)b.disabled=e.target.value===reportText(d.rep)}
 });
-document.addEventListener('toggle',e=>{const d=e.target.dataset&&e.target.dataset.day;if(!d)return;if(e.target.open)openDays.add(d);else openDays.delete(d)},true);
+document.addEventListener('toggle',e=>{if(e.target.id==='rest-tasks'){restOpen=e.target.open;try{localStorage.setItem('wb-rest',restOpen?'1':'0')}catch{}return}const d=e.target.dataset&&e.target.dataset.day;if(!d)return;if(e.target.open)openDays.add(d);else openDays.delete(d)},true);
 function renderModalForce(){const r=document.getElementById('modal-root');r.dataset.key='';r.innerHTML='';renderModal()}
 document.addEventListener('keydown',e=>{
   if(e.key==='Enter'&&e.target.dataset&&e.target.dataset.draft){e.preventDefault();document.querySelector(`[data-log="${CSS.escape(e.target.dataset.draft)}"]`).click()}
