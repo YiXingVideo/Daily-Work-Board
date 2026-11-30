@@ -107,6 +107,14 @@ section>h2{font-size:14px;margin:0 0 10px;color:var(--muted);font-weight:700;let
 textarea.report{display:block;width:100%;resize:vertical;color:var(--ink);line-height:1.6;max-height:none}
 textarea.report:focus{outline:2px solid var(--accent);outline-offset:0}
 .report{white-space:pre-wrap;font-family:var(--font-body);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;margin:0;font-size:14px;max-height:60vh;overflow:auto}
+.rep-box{position:relative}
+.rep-box textarea.report{padding-right:46px}
+textarea.report[readonly]{background:var(--surface-2);cursor:default}
+textarea.report[readonly]:focus{outline-color:var(--line)}
+.icon-btn{position:absolute;top:6px;right:6px;width:34px;height:34px;display:grid;place-items:center;border:1px solid var(--line);background:var(--surface);border-radius:8px;color:var(--muted);padding:0}
+.icon-btn:hover{background:var(--surface-2);color:var(--ink)}
+.icon-btn svg{width:18px;height:18px}
+.st-lock{background:var(--surface-2);color:var(--ink)}
 details.day{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:10px 14px}
 details.day summary{cursor:pointer;font-weight:700;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 details.day[open] summary{margin-bottom:10px}
@@ -148,7 +156,7 @@ body{margin:0}
 <header>
   <div class="wrap">
     <div class="top">
-      <h1>每日工作回報板</h1>
+      <h1>屹星後期部_每日工作回報板</h1>
       <span class="row"><span class="note" id="sync"></span><span class="now mono" id="now"></span></span>
     </div>
     <nav role="tablist" id="tabs">
@@ -188,7 +196,8 @@ let db=null, live=false, tab='today', cur=todayStr(), drafts={}, modal=null;
 
 function pad(n){return String(n).padStart(2,'0')}
 function fmt(d){return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())}
-function todayStr(){return fmt(new Date())}
+/* 工作日在早上 5 點才換日：半夜加班的紀錄算前一天 */
+function todayStr(){return fmt(new Date(Date.now()-5*3600000))}
 function addDays(ds,n){const[y,m,d]=ds.split('-').map(Number);return fmt(new Date(y,m-1,d+n))}
 function md(ds){if(!ds)return'';const[,m,d]=ds.split('-');return Number(m)+'/'+Number(d)}
 function hm(t){const d=new Date(t);return pad(d.getHours())+':'+pad(d.getMinutes())}
@@ -199,7 +208,8 @@ function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t
 const WD='日一二三四五六';
 
 /* ---------- storage (Google 試算表) ---------- */
-let PIN_CODE='', pendingWrites=0, lastSync=0, queue=Promise.resolve();
+let PIN_CODE='', pendingWrites=0, writeSeq=0, lastSync=0, queue=Promise.resolve(), curAuto=true;
+function typing(){const a=document.activeElement;return !!a&&(a.tagName==='TEXTAREA'||(a.tagName==='INPUT'&&!/^(checkbox|radio|date|button|submit)$/.test(a.type)))}
 const API=(document.querySelector('meta[name="api-url"]')||{}).content||'';
 const hasGAS=()=>!!(window.google&&google.script&&google.script.run);
 const online=()=>hasGAS()||!!API;
@@ -215,7 +225,7 @@ function showSync(){
 }
 function sync(op,col,id,data){
   if(!online())return Promise.resolve();
-  pendingWrites++;showSync();
+  pendingWrites++;writeSeq++;showSync();
   queue=queue.then(()=>gs('write',PIN_CODE,op,col,id,data||{})).catch(e=>{
     if(isPinErr(e)){showGate(true);return}
     toast('儲存失敗，已重新載入資料，請再試一次');pendingWrites=0;loadAll(true);
@@ -233,7 +243,7 @@ function syncSheet(t,ch){
   if(ch.link!==undefined){if(/^https?:[/][/]/.test(ch.link)){t.link=ch.link;t.file=''}else{t.link='';t.file=ch.link}}
   render();
   if(!online())return;
-  pendingWrites++;showSync();
+  pendingWrites++;writeSeq++;showSync();
   queue=queue.then(()=>gs('updateEditRow',PIN_CODE,t.sheetName,t.row,t.id,ch)).then(()=>toast('已同步到後製管理表'),e=>{
     if(isPinErr(e)){showGate(true);return}
     toast(String(e&&e.message||e).replace(/^(Exception|Error): /,'')||'寫回後製管理表失敗');
@@ -360,25 +370,33 @@ function viewBoss(){
       <label><input type="radio" name="lvl" value="early" checked>提前處理</label>
       <label><input type="radio" name="lvl" value="normal">一般</label></div></div>
     <label class="field">對應任務<select id="o-task"><option value="__new">建立成新任務</option><option value="">只是提醒，不建立任務</option>${sortTasks(open()).map(t=>`<option value="${esc(t.id)}">${esc(t.title)}</option>`).join('')}</select></label>
-    <div class="row"><button class="btn primary" type="submit">送出指令</button><span class="note">送出後會出現在員工的「今日工作台」最上方，需按「收到」確認。</span></div>
+    <div class="row"><button class="btn primary" type="submit">送出指令</button><button class="btn" type="button" data-ordernew="1">詳細新增…</button><span class="note">送出後會出現在員工的「今日工作台」最上方，需按「收到」確認。「詳細新增」可以設定任務類型、客戶、截止日等。</span></div>
   </form></section>
   <section><h2>今天的安排 <span class="note mono">${md(t0)}</span></h2><div class="list">${plan.length?plan.map(t=>{const l=logsOf(t.id)[0];return `<div class="order"><div class="txt"><div class="row"><span class="pill pri-${esc(t.priority||'normal')}">${PRI[t.priority]||'一般'}</span><strong>${esc(t.title)}</strong><span class="${stClass(t.status)} pill">${esc(t.status)}</span>${t.version?`<span class="tag mono">${esc(t.version)}</span>`:''}</div>${l?`<span class="note">最新 ${md(l.date)}：${esc(l.text)}</span>`:''}</div></div>`}).join(''):`<div class="empty">今天還沒有排定的任務。員工前一天勾「明天處理」的項目和急件會列在這裡。</div>`}</div>
-    <div class="row" style="margin-top:10px"><button class="btn" data-report="${addDays(t0,-1)}">看昨天的報告</button></div></section>
+    <div class="row" style="margin-top:10px"><button class="btn" data-viewrep="${addDays(t0,-1)}">看昨天的報告</button></div></section>
   <section><h2>已下達的指令</h2><div class="list">${orders.length?orders.map(o=>orderRow(o,true)).join(''):`<div class="empty">還沒有下達過指令。</div>`}</div></section>`;
 }
 const repDrafts={}, openDays=new Set();
 function reportText(ds){return day(ds).report||buildReport(ds)}
-function currentReport(ds){return repDrafts[ds]!==undefined?repDrafts[ds]:reportText(ds)}
+function currentReport(ds){return repDrafts[ds]!==undefined&&!day(ds).archivedAt?repDrafts[ds]:reportText(ds)}
+const COPY_ICON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"></rect><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"></path></svg>';
+const isArchived=ds=>!!day(ds).archivedAt;
+function saveDay(ds,ch){const dd=day(ds);return put('days',ds,{start:dd.start||'',end:dd.end||'',note:dd.note||'',report:dd.report||'',archivedAt:dd.archivedAt||0,...ch})}
+function fmtAt(ms){const d=new Date(ms);return (d.getMonth()+1)+'/'+d.getDate()+' '+hm(d)}
 function repEditor(ds,big){
-  const txt=currentReport(ds), rows=Math.min(big?22:18,Math.max(6,txt.split(String.fromCharCode(10)).length+1));
+  const arc=isArchived(ds);
+  const txt=arc?reportText(ds):currentReport(ds), rows=Math.min(big?22:18,Math.max(6,txt.split(String.fromCharCode(10)).length+1));
   const edited=!!day(ds).report, dirty=repDrafts[ds]!==undefined&&repDrafts[ds]!==reportText(ds);
-  return `<textarea class="report" id="rep-${ds}" data-rep="${ds}" rows="${rows}" aria-label="${ds} 工作報告">${esc(txt)}</textarea>
-  <div class="row" style="margin-top:8px"><button class="btn sm primary" data-line="${ds}">傳到 LINE 群組</button><button class="btn sm" data-copy="${ds}">複製文字</button><button class="btn sm" data-saverep="${ds}"${dirty?'':' disabled'}>儲存修改</button>${edited?`<button class="btn sm" data-resetrep="${ds}">改回自動產生</button>`:''}</div>`;
+  const ctl=arc
+    ?`<span class="pill st-lock">已封存 ${fmtAt(day(ds).archivedAt)}</span><button class="btn sm" data-unarc="${ds}">解除封存</button>`
+    :`<button class="btn sm" data-saverep="${ds}"${dirty?'':' disabled'}>儲存修改</button>${edited?`<button class="btn sm" data-resetrep="${ds}">改回自動產生</button>`:''}<button class="btn sm" data-arc="${ds}" title="把目前的文字定稿保存，之後不會再變動">封存</button>`;
+  return `<div class="rep-box"><textarea class="report" id="rep-${ds}" data-rep="${ds}" rows="${rows}" aria-label="${ds} 工作報告"${arc?' readonly':''}>${esc(txt)}</textarea><button class="icon-btn" data-copy="${ds}" aria-label="複製文字" title="複製文字">${COPY_ICON}</button></div>
+  <div class="row" style="margin-top:8px"><button class="btn sm primary" data-line="${ds}">傳到 LINE 群組</button>${ctl}</div>`;
 }
 function viewHistory(){
   const dates=[...new Set([...S.logs.map(l=>l.date),...S.days.map(d=>d.id),...S.orders.map(o=>o.date)])].filter(Boolean).sort().reverse();
   if(!dates.length)return `<section><h2>日報紀錄</h2><div class="empty">記錄過進度後，每一天的報告會出現在這裡。</div></section>`;
-  return `<section><h2>日報紀錄</h2><p class="note" style="margin:0 0 10px">報告文字可以直接修改，按「儲存修改」後，傳到 LINE 和複製都會用修改後的版本。</p><div class="list">${dates.map((ds,i)=>{const n=S.logs.filter(l=>l.date===ds).length;const isOpen=openDays.size?openDays.has(ds):i===0;return `<details class="day" data-day="${ds}"${isOpen?' open':''}><summary><span class="mono">${ds}</span><span class="note">${n} 筆進度</span>${day(ds).report?'<span class="pill st">已手動編輯</span>':''}</summary>${repEditor(ds)}</details>`}).join('')}</div></section>`;
+  return `<section><h2>日報紀錄</h2><p class="note" style="margin:0 0 10px">報告文字可以直接修改，按「儲存修改」後，傳到 LINE 和複製都會用修改後的版本。按「封存」會把當下的文字定稿保存，之後不會再變動。</p><div class="list">${dates.map((ds,i)=>{const n=S.logs.filter(l=>l.date===ds).length;const isOpen=openDays.size?openDays.has(ds):i===0;return `<details class="day" data-day="${ds}"${isOpen?' open':''}><summary><span class="mono">${ds}</span><span class="note">${n} 筆進度</span>${isArchived(ds)?'<span class="pill st-lock">🔒 已封存</span>':day(ds).report?'<span class="pill st">已手動編輯</span>':''}</summary>${repEditor(ds)}</details>`}).join('')}</div></section>`;
 }
 
 function render(){
@@ -400,11 +418,16 @@ function renderModal(){
   if(!modal){root.innerHTML='';return}
   if(root.firstChild&&root.dataset.key===modal.key)return; /* keep typed values */
   root.dataset.key=modal.key;
+  if(modal.type==='report'&&modal.view){
+    const txt=reportText(modal.date), rows=Math.min(22,Math.max(6,txt.split(String.fromCharCode(10)).length+1));
+    root.innerHTML=`<div class="overlay" data-close="1"><div class="modal" role="dialog" aria-label="工作報告"><h3>工作報告 <span class="mono note">${modal.date}</span>${isArchived(modal.date)?' <span class="pill st-lock">🔒 已封存</span>':''}</h3><textarea class="report" readonly rows="${rows}" aria-label="${modal.date} 工作報告">${esc(txt)}</textarea><div class="row"><button class="btn" data-close="1">關閉</button></div></div></div>`;
+    return;
+  }
   if(modal.type==='report'){
     root.innerHTML=`<div class="overlay" data-close="1"><div class="modal" role="dialog" aria-label="工作報告"><h3>工作報告 <span class="mono note">${modal.date}</span></h3>${repEditor(modal.date,true)}<div class="row"><button class="btn" data-close="1">關閉</button></div><p class="note">報告依照當天記錄的進度自動整理，沒更新的任務會列在「其他未完成」。文字可以直接修改，按「儲存修改」保存。</p></div></div>`;
     return;
   }
-  const t=modal.id?task(modal.id):{status:modal.status||'待處理',priority:'normal',by:'me',type:modal.ttype||'剪輯',source:'me'};
+  const t=modal.id?task(modal.id):{status:modal.status||'待處理',priority:'normal',by:'me',type:modal.ttype||'剪輯',source:'me',...(modal.preset||{})};
   if(!t){modal=null;root.innerHTML='';return}
   const hist=modal.id?logsOf(modal.id):[];
   if(t.ext){
@@ -473,10 +496,10 @@ async function setStatus(id,status){
   await patch('tasks',id,data);
   await put('logs',uid(),{taskId:id,date:cur,text:'狀態改為「'+status+'」',at:Date.now()});
 }
-function copyText(txt){
+function copyText(txt,ds){
   const done=()=>toast('已複製，可以貼到 LINE');
   try{navigator.clipboard.writeText(txt).then(done,()=>fallback())}catch{fallback()}
-  function fallback(){const ta=document.activeElement&&document.activeElement.dataset&&document.activeElement.dataset.rep?document.activeElement:document.querySelector('textarea.report');if(ta){ta.focus();ta.select()}toast('已選取報告文字，請按 Ctrl+C 複製')}
+  function fallback(){const ta=(ds&&document.getElementById('rep-'+ds))||document.querySelector('textarea.report');if(ta){ta.focus();ta.select()}toast('已選取報告文字，請按 Ctrl+C 複製')}
 }
 
 document.addEventListener('click',async e=>{
@@ -487,9 +510,17 @@ document.addEventListener('click',async e=>{
   if(ds.edit){openModal({type:'task',id:ds.edit});return}
   if(ds.new){openModal({type:'task',status:ds.st||'待處理'});return}
   if(ds.report){openModal({type:'report',date:ds.report});return}
-  if(ds.copy){copyText(currentReport(ds.copy));return}
-  if(ds.saverep){const d=ds.saverep,dd=day(d),txt=currentReport(d);delete repDrafts[d];await put('days',d,{start:dd.start||'',end:dd.end||'',note:dd.note||'',report:txt===buildReport(d)?'':txt});if(modal)renderModalForce();toast('已儲存報告');return}
-  if(ds.resetrep){const d=ds.resetrep,dd=day(d);delete repDrafts[d];await put('days',d,{start:dd.start||'',end:dd.end||'',note:dd.note||'',report:''});if(modal)renderModalForce();toast('已改回自動產生的報告');return}
+  if(ds.viewrep){openModal({type:'report',date:ds.viewrep,view:true});return}
+  if(ds.ordernew){
+    const ta=document.getElementById('o-text'),text=ta.value.trim();if(!text){ta.focus();toast('請先輸入指令內容');return}
+    const level=(document.querySelector('input[name="lvl"]:checked')||{}).value||'normal';
+    openModal({type:'task',status:'待處理',fromOrder:{text,level},preset:{title:text.slice(0,40),source:'boss',priority:level,type:'剪輯',due:level==='urgent'?todayStr():''}});return;
+  }
+  if(ds.copy){copyText(currentReport(ds.copy),ds.copy);return}
+  if(ds.saverep){const d=ds.saverep,txt=currentReport(d);delete repDrafts[d];await saveDay(d,{report:txt===buildReport(d)?'':txt});if(modal)renderModalForce();toast('已儲存報告');return}
+  if(ds.resetrep){const d=ds.resetrep;delete repDrafts[d];await saveDay(d,{report:''});if(modal)renderModalForce();toast('已改回自動產生的報告');return}
+  if(ds.arc){const d=ds.arc,txt=currentReport(d);delete repDrafts[d];await saveDay(d,{report:txt,archivedAt:Date.now()});if(modal)renderModalForce();toast('已封存，這天的報告不會再變動');return}
+  if(ds.unarc){if(el.dataset.sure!=='1'){el.dataset.sure='1';el.textContent='再按一次確定解除';el.classList.add('danger');return}const d=ds.unarc;await saveDay(d,{archivedAt:0});if(modal)renderModalForce();toast('已解除封存，可以再修改');return}
   if(ds.line){
     if(!online()){toast('本機預覽無法傳送');return}
     el.disabled=true;el.textContent='傳送中…';
@@ -518,7 +549,7 @@ document.addEventListener('change',async e=>{
   if(t.dataset.status){await setStatus(t.dataset.status,t.value);return}
   if(t.dataset.sheetstatus){const k=task(t.dataset.sheetstatus);if(k&&t.value!==k.sheetStatus)syncSheet(k,{sheetStatus:t.value});return}
   if(t.dataset.done){await setStatus(t.dataset.done,t.checked?'已完成':'待處理');if(t.checked)toast('完成一項小事');return}
-  if(t.id==='cur-date'&&t.value){cur=t.value;render();return}
+  if(t.id==='cur-date'&&t.value){cur=t.value;curAuto=cur===todayStr();render();return}
 });
 document.addEventListener('submit',async e=>{
   e.preventDefault();
@@ -544,7 +575,12 @@ document.addEventListener('submit',async e=>{
     if(!data.title)return;
     const status=g('f-status');
     if(modal.id){const id=modal.id;closeModal();await patch('tasks',id,data);await setStatus(id,status);}
-    else{closeModal();const id=uid();await put('tasks',id,{...data,status,planDate:'',doneAt:status==='已完成'?cur:'',createdAt:Date.now()});toast('已新增任務')}
+    else{
+      const fo=modal.fromOrder;closeModal();const id=uid();
+      await put('tasks',id,{...data,status,planDate:fo&&fo.level==='urgent'?todayStr():'',doneAt:status==='已完成'?cur:'',createdAt:Date.now()});
+      if(fo){await put('orders',uid(),{text:fo.text,level:fo.level,taskId:id,date:todayStr(),ack:false,ackAt:0,createdAt:Date.now()});const ta=document.getElementById('o-text');if(ta)ta.value='';toast('指令已送出')}
+      else toast('已新增任務');
+    }
     return;
   }
   if(e.target.id==='gate-form'){
@@ -571,13 +607,14 @@ document.addEventListener('submit',async e=>{
   }
 });
 
-function tick(){const d=new Date();document.getElementById('now').textContent=`${d.getMonth()+1}/${d.getDate()}（${WD[d.getDay()]}）${hm(d)}`}
+function tick(){const d=new Date();document.getElementById('now').textContent=`${d.getMonth()+1}/${d.getDate()}（${WD[d.getDay()]}）${hm(d)}`;
+  if(curAuto&&cur!==todayStr()&&!typing()){cur=todayStr();render()}}
 tick();setInterval(tick,30000);
 render();
 
 /* ---------- connect (Google 試算表) ---------- */
 function applyData(data){
-  ['logs','days','orders'].forEach(col=>{S[col]=data[col]||[]});
+  ['logs','days','orders'].forEach(col=>{const m=new Map();(data[col]||[]).forEach(r=>m.set(r.id,r));S[col]=[...m.values()]}); /* 同一筆重複時用最新那筆 */
   /* 自己的任務；以 pm: 開頭的是後製表案子的個人設定（優先度、明天處理…） */
   const own=(data.tasks||[]).map(r=>{if(LEGACY[r.status])r.status=LEGACY[r.status];if(LEGACY_TYPE[r.type])r.type=LEGACY_TYPE[r.type];return r});
   const extra=new Map(own.filter(r=>/^pm:/.test(r.id)).map(r=>[r.id,r]));
@@ -589,12 +626,14 @@ let started=false;
 async function loadAll(silent){
   if(!started||pendingWrites>0)return;
   const banner=document.getElementById('banner');
+  const seq=writeSeq;
   try{
     const data=await gs('getAll',PIN_CODE);
-    if(pendingWrites>0)return; /* 有新的修改還在存，等下一輪 */
+    if(pendingWrites>0||seq!==writeSeq)return; /* 讀取期間有新的修改，這份資料已舊，等下一輪 */
     applyData(data);
     try{localStorage.setItem('wb-cache',JSON.stringify(data))}catch{} /* 下次打開先顯示這份，不用等 */
-    lastSync=Date.now();showSync();render();
+    lastSync=Date.now();showSync();
+    if(!silent||!typing())render(); /* 正在打字時不重畫，避免打斷輸入 */
     if(data.sheetError){banner.hidden=false;banner.textContent='讀不到後製管理表（'+data.sheetError+'），其他功能正常。'}else banner.hidden=true;
   }catch(e){
     if(isPinErr(e)){started=false;showGate(!!PIN_CODE);return}
