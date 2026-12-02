@@ -519,7 +519,12 @@ document.addEventListener('click',async e=>{
   if(ds.tab){tab=ds.tab;render();return}
   if(ds.close&&(el.tagName==='BUTTON'||e.target===el)){closeModal();return}
   if(ds.edit){openModal({type:'task',id:ds.edit});return}
-  if(ds.new){openModal({type:'task',status:ds.st||'待處理'});return}
+  if(ds.new){
+    /* 快速新增列已經打的名稱、選的類型，一起帶到詳細視窗 */
+    const q=el.closest('form.quick'),m={type:'task',status:ds.st||'待處理'};
+    if(q){const w=q.id.slice(6);m.quick=w;m.preset={title:document.getElementById('qa-'+w).value.trim(),type:document.getElementById('qt-'+w).value}}
+    openModal(m);return;
+  }
   if(ds.report){openModal({type:'report',date:ds.report});return}
   if(ds.viewrep){openModal({type:'report',date:ds.viewrep,view:true});return}
   if(ds.ordernew){
@@ -590,7 +595,7 @@ document.addEventListener('submit',async e=>{
     const status=g('f-status');
     if(modal.id){const id=modal.id;closeModal();await patch('tasks',id,data);await setStatus(id,status);}
     else{
-      const fo=modal.fromOrder;closeModal();const id=uid();
+      const fo=modal.fromOrder;if(modal.quick){const qi=document.getElementById('qa-'+modal.quick);if(qi)qi.value=''}closeModal();const id=uid();
       await put('tasks',id,{...data,status,planDate:fo&&fo.level==='urgent'?todayStr():'',doneAt:status==='已完成'?cur:'',createdAt:Date.now()});
       if(fo){await put('orders',uid(),{text:fo.text,level:fo.level,taskId:id,date:todayStr(),ack:false,ackAt:0,createdAt:Date.now()});const ta=document.getElementById('o-text');if(ta)ta.value='';toast('指令已送出')}
       else toast('已新增任務');
