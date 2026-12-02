@@ -291,11 +291,11 @@ function buildReport(ds){
   const L=[];
   const [y,m,dd]=ds.split('-').map(Number);
   L.push(`${m}/${dd}（${WD[new Date(y,m-1,dd).getDay()]}）工作事項`);
-  const line=(t,extra)=>'・'+t.title+(t.client?`［${t.client}］`:'')+(extra?'：'+extra:'');
+  const line=(t,extra)=>'・'+(t.type==='過檔'||t.type==='打掃'?`［${t.type}］`:'')+t.title+(t.client?`［${t.client}］`:'')+(extra?'：'+extra:'');
   if(done.length){L.push('','✅ 今天完成');done.forEach(t=>L.push(line(t,(byTask[t.id]||[]).join('；'))))}
-  if(worked.length){L.push('','🔄 今天處理');worked.forEach(t=>L.push(line(t,(byTask[t.id]||[]).join('；')+`（${t.status}${t.version?' '+t.version:''}）`)))}
+  if(worked.length){L.push('','🔄 今天處理');worked.forEach(t=>L.push(line(t,(byTask[t.id]||[]).join('；')+(t.version?`（${t.version}）`:''))))}
   if(tomorrow.length){L.push('','📌 明天預計');tomorrow.forEach(t=>L.push(line(t)))}
-  if(rest.length){L.push('','⏳ 其他未完成');rest.forEach(t=>L.push(line(t,t.status)))}
+  if(rest.length){L.push('','⏳ 其他未完成');rest.forEach(t=>L.push(line(t)))}
   if(orders.length){L.push('','🔔 主管交辦');orders.forEach(o=>L.push('・'+o.text+(o.ack?'（已收到）':'（未確認）')))}
   if(d.note){L.push('','備註：'+d.note)}
   if(L.length===1)L.push('','（這天還沒有紀錄）');
